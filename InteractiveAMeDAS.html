@@ -1,0 +1,1637 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>アメダス観測マップ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    :root {
+      --header-bg: #003a70;
+      --header-text: #ffffff;
+      --panel-bg: rgba(255, 255, 255, 0.94);
+      --panel-text: #1f2937;
+      --panel-subtext: #4b5563;
+      --panel-border: #d1d5db;
+      --accent: #0066cc;
+      --accent-hover: #004e9e;
+      --tab-bg: rgba(255, 255, 255, 0.14);
+      --tab-active-bg: #ffffff;
+      --tab-active-text: #003a70;
+    }
+
+    body.night-theme {
+      --header-bg: #0c192c;
+      --header-text: #e6eef8;
+      --panel-bg: rgba(16, 23, 34, 0.92);
+      --panel-text: #e5ecf6;
+      --panel-subtext: #9aa9bd;
+      --panel-border: #2c3a4f;
+      --accent: #2b82e3;
+      --accent-hover: #1d6bc2;
+      --tab-bg: rgba(255, 255, 255, 0.1);
+      --tab-active-bg: #2b82e3;
+      --tab-active-text: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      overflow: hidden;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      background: #0d131a;
+    }
+
+    /* トップヘッダー */
+    #jma-header {
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 1100;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .app-title {
+      font-size: 19px;
+      font-weight: bold;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+    }
+
+    /* 観測要素タブ */
+    #mode-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .mode-tab {
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: var(--tab-bg);
+      color: var(--header-text);
+      padding: 6px 13px;
+      border-radius: 5px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .mode-tab:hover:not(.active) {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    .mode-tab.active {
+      background: var(--tab-active-bg);
+      color: var(--tab-active-text);
+      border-color: var(--tab-active-bg);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 観測時刻・更新時刻表示 */
+    #time-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.35;
+      background: rgba(0, 0, 0, 0.22);
+      padding: 5px 11px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    #obs-time-display {
+      font-size: 15px;
+      font-weight: bold;
+      color: #ffffff;
+    }
+
+    #fetch-time-display {
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .header-btn {
+      padding: 7px 13px;
+      font-size: 14px;
+      font-weight: bold;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .header-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .header-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .header-btn.primary {
+      background: #0078d4;
+      border-color: #3898e6;
+    }
+
+    .header-btn.primary:hover:not(:disabled) {
+      background: #0063b1;
+    }
+
+    /* 地図領域 */
+    #map-wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #e5e7eb;
+    }
+
+    /* 地理院地図タイル ダークモードフィルター */
+    #map.night-mode {
+      background: #0d131a;
+    }
+
+    #map.night-mode .leaflet-tile-pane {
+      filter: invert(92%) hue-rotate(180deg) brightness(94%) contrast(96%) saturate(78%);
+    }
+
+    #map.night-mode .leaflet-control-attribution {
+      background: rgba(12, 18, 28, 0.8);
+      color: #9ca3af;
+    }
+
+    #map.night-mode .leaflet-control-attribution a {
+      color: #7ab8ff;
+    }
+
+    /* 右上コントロールパネル（詳細設定・差分計算） */
+    #control-panel {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: var(--panel-bg);
+      color: var(--panel-text);
+      padding: 12px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: 268px;
+      backdrop-filter: blur(4px);
+    }
+
+    .panel-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .panel-label {
+      font-size: 13px;
+      font-weight: bold;
+      color: var(--panel-subtext);
+    }
+
+    /* 降水量間隔切替 */
+    #precip-interval-group {
+      display: none;
+      gap: 5px;
+    }
+
+    #precip-interval-group.visible {
+      display: flex;
+    }
+
+    .sub-btn {
+      flex: 1;
+      padding: 5px 6px;
+      font-size: 13px;
+      border: 1px solid var(--panel-border);
+      background: transparent;
+      color: var(--panel-text);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .sub-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+      font-weight: bold;
+    }
+
+    /* 差分計算用パネル */
+    #diff-toggle {
+      font-size: 14px;
+      font-weight: bold;
+      color: var(--accent);
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #diff-options {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px solid var(--panel-border);
+    }
+
+    #diff-options.active {
+      display: flex;
+    }
+
+    /* 差分ショートカットボタン */
+    #diff-shortcuts {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+
+    .shortcut-btn {
+      padding: 5px 2px;
+      font-size: 12px;
+      font-weight: bold;
+      border: 1px solid var(--panel-border);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--panel-text);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .shortcut-btn:hover:not(:disabled) {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .shortcut-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    select {
+      width: 100%;
+      padding: 6px;
+      font-size: 13px;
+      border-radius: 4px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      color: var(--panel-text);
+    }
+
+    .panel-btn {
+      width: 100%;
+      padding: 8px 10px;
+      font-size: 14px;
+      font-weight: bold;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .panel-btn:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .panel-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .panel-btn.secondary {
+      background: transparent;
+      color: var(--panel-text);
+      border: 1px solid var(--panel-border);
+      display: none;
+    }
+
+    .panel-btn.secondary.visible {
+      display: block;
+    }
+
+    /* 凡例パネル（左下） */
+    #legend-panel {
+      position: absolute;
+      bottom: 24px;
+      left: 12px;
+      z-index: 1000;
+      background: var(--panel-bg);
+      color: var(--panel-text);
+      border: 1px solid var(--panel-border);
+      border-radius: 6px;
+      padding: 10px 14px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      font-size: 13px;
+      backdrop-filter: blur(4px);
+      min-width: 170px;
+      max-width: 230px;
+    }
+
+    #legend-title {
+      font-weight: bold;
+      margin-bottom: 8px;
+      font-size: 14px;
+      border-bottom: 1px solid var(--panel-border);
+      padding-bottom: 5px;
+    }
+
+    #legend-items {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend-swatch {
+      width: 16px;
+      height: 13px;
+      border-radius: 2px;
+      border: 1px solid rgba(128, 128, 128, 0.45);
+      flex-shrink: 0;
+    }
+
+    /* マーカーの基本スタイル */
+    .amedas-marker {
+      text-align: center;
+      font-weight: bold;
+      line-height: 1;
+    }
+
+    .amedas-number {
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .amedas-circle {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+
+    .amedas-wind-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .amedas-wind-val {
+      font-size: 12px;
+      font-weight: bold;
+      margin-top: -2px;
+      white-space: nowrap;
+    }
+
+    /* グラフポップアップ */
+    .popup-station-meta {
+      font-size: 12px;
+      color: #4b5563;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body class="night-theme">
+  <header id="jma-header">
+    <div class="header-left">
+      <div class="app-title">
+        <span>アメダス観測マップ</span>
+      </div>
+      <nav id="mode-tabs" aria-label="観測要素切替">
+        <button class="mode-tab active" data-mode="temp" onclick="switchMode('temp')">気温</button>
+        <button class="mode-tab" data-mode="precip" onclick="switchMode('precip')">降水量</button>
+        <button class="mode-tab" data-mode="wind" onclick="switchMode('wind')">風向・風速</button>
+        <button class="mode-tab" data-mode="sun" onclick="switchMode('sun')">日照時間</button>
+        <button class="mode-tab" data-mode="snow" onclick="switchMode('snow')">積雪深</button>
+        <button class="mode-tab" data-mode="humidity" onclick="switchMode('humidity')">湿度</button>
+      </nav>
+    </div>
+
+    <div class="header-right">
+      <div id="time-box">
+        <span id="obs-time-display">観測時刻: 取得中...</span>
+        <span id="fetch-time-display">更新時刻: --:--:--</span>
+      </div>
+      <button id="refresh-btn" class="header-btn primary" onclick="refreshData()">データ更新</button>
+      <button id="theme-btn" class="header-btn" onclick="toggleMapTheme()">🌙 ダークモード</button>
+    </div>
+  </header>
+
+  <div id="map-wrapper">
+    <div id="map" class="night-mode"></div>
+
+    <aside id="control-panel">
+      <div id="precip-section" class="panel-section" style="display:none;">
+        <div class="panel-label">降水量の集計時間</div>
+        <div id="precip-interval-group" class="visible">
+          <button class="sub-btn" data-field="precipitation10m" onclick="switchPrecipField('precipitation10m')">10分</button>
+          <button class="sub-btn active" data-field="precipitation1h" onclick="switchPrecipField('precipitation1h')">1時間</button>
+          <button class="sub-btn" data-field="precipitation3h" onclick="switchPrecipField('precipitation3h')">3時間</button>
+          <button class="sub-btn" data-field="precipitation24h" onclick="switchPrecipField('precipitation24h')">24時間</button>
+        </div>
+      </div>
+
+      <div id="diff-section" class="panel-section">
+        <div id="diff-toggle" onclick="toggleDiffPanel()">
+          <span>差分を計算 (A − B)</span>
+          <span id="diff-arrow">▼</span>
+        </div>
+        <div id="diff-options">
+          <div class="panel-label">クイック比較（時刻A基準）</div>
+          <div id="diff-shortcuts">
+            <button class="shortcut-btn" data-mins="10" onclick="applyDiffShortcut(10)">10分前</button>
+            <button class="shortcut-btn" data-mins="30" onclick="applyDiffShortcut(30)">30分前</button>
+            <button class="shortcut-btn" data-mins="60" onclick="applyDiffShortcut(60)">1h前</button>
+            <button class="shortcut-btn" data-mins="180" onclick="applyDiffShortcut(180)">3h前</button>
+            <button class="shortcut-btn" data-mins="360" onclick="applyDiffShortcut(360)">6h前</button>
+            <button class="shortcut-btn" data-mins="720" onclick="applyDiffShortcut(720)">12h前</button>
+            <button class="shortcut-btn" data-mins="1440" onclick="applyDiffShortcut(1440)">24h前</button>
+          </div>
+
+          <div class="panel-label" style="margin-top:2px;">時刻 A (基準)</div>
+          <select id="time-select-a"></select>
+
+          <div class="panel-label" style="margin-top:2px;">時刻 B (比較・初期値: 前日同刻)</div>
+          <select id="time-select-b"></select>
+
+          <button id="calc-btn" class="panel-btn" onclick="calculateDifference()">差分を表示 (A − B)</button>
+          <button id="reset-diff-btn" class="panel-btn secondary" onclick="exitDiffMode()">通常表示に戻る</button>
+        </div>
+      </div>
+    </aside>
+
+    <aside id="legend-panel">
+      <div id="legend-title">凡例</div>
+      <div id="legend-items"></div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    /********************
+     * 観測要素設定テーブル
+     ********************/
+    const WIND_DIR_NAMES = [
+      '静穏', '北北東', '北東', '東北東', '東', '東南東', '南東', '南南東',
+      '南', '南南西', '南西', '西南西', '西', '西北西', '北西', '北北西', '北'
+    ];
+
+    const PRECIP_FIELD_LABELS = {
+      precipitation10m: '10分間降水量',
+      precipitation1h: '1時間降水量',
+      precipitation3h: '3時間降水量',
+      precipitation24h: '24時間降水量'
+    };
+
+    const OBS_MODES = {
+      temp: {
+        key: 'temp',
+        label: '気温',
+        unit: '°C',
+        elemIndex: 0,
+        decimals: 1,
+        hourlyOnly: false,
+        diffThresholds: [0.5, 1, 3, 5],
+        chartType: 'line',
+        chartBlocks: 8,
+        chartColor: '#1e88e5',
+        chartBg: 'rgba(30, 136, 229, 0.15)',
+        legend: [
+          { color: '#b40068', label: '35°C 以上' },
+          { color: '#ff2800', label: '30〜35°C' },
+          { color: '#ff9900', label: '25〜30°C' },
+          { color: '#faf500', label: '20〜25°C' },
+          { color: '#ffff96', label: '15〜20°C' },
+          { color: '#fffff0', label: '10〜15°C' },
+          { color: '#b9ebff', label: '5〜10°C' },
+          { color: '#0096ff', label: '0〜5°C' },
+          { color: '#0041ff', label: '-5〜0°C' },
+          { color: '#002080', label: '-5°C 未満' }
+        ]
+      },
+      precip: {
+        key: 'precip',
+        label: '降水量',
+        unit: 'mm',
+        elemIndex: 1,
+        decimals: 1,
+        hourlyOnly: false,
+        diffThresholds: [0.5, 2, 5, 10],
+        chartType: 'bar',
+        chartBlocks: 8,
+        chartColor: '#1e88e5',
+        chartBg: 'rgba(30, 136, 229, 0.65)',
+        legend: [
+          { color: '#b40068', label: '80mm 以上' },
+          { color: '#ff2800', label: '50〜80mm' },
+          { color: '#ff9900', label: '30〜50mm' },
+          { color: '#faf500', label: '20〜30mm' },
+          { color: '#0041ff', label: '10〜20mm' },
+          { color: '#218cff', label: '5〜10mm' },
+          { color: '#a0d2ff', label: '1〜5mm' },
+          { color: '#f2f2ff', label: '0超〜1mm' },
+          { color: '#78909c', label: '0.0 mm' }
+        ]
+      },
+      wind: {
+        key: 'wind',
+        label: '風向・風速',
+        unit: 'm/s',
+        elemIndex: 3,
+        decimals: 1,
+        hourlyOnly: false,
+        diffThresholds: [0.5, 2, 5, 10],
+        chartType: 'line',
+        chartBlocks: 8,
+        chartColor: '#00acc1',
+        chartBg: 'rgba(0, 172, 193, 0.16)',
+        legend: [
+          { color: '#b40068', label: '25m/s 以上' },
+          { color: '#ff2800', label: '20〜25m/s' },
+          { color: '#ff9900', label: '15〜20m/s' },
+          { color: '#faf500', label: '10〜15m/s' },
+          { color: '#218cff', label: '5〜10m/s' },
+          { color: '#a0d2ff', label: '0〜5m/s' }
+        ]
+      },
+      sun: {
+        key: 'sun',
+        label: '日照時間(1h)',
+        unit: 'h',
+        elemIndex: 4,
+        decimals: 1,
+        hourlyOnly: false,
+        diffThresholds: [0.1, 0.3, 0.5, 0.8],
+        chartType: 'bar',
+        chartBlocks: 8,
+        chartColor: '#fb8c00',
+        chartBg: 'rgba(251, 140, 0, 0.65)',
+        legend: [
+          { color: '#ff6f00', label: '0.9h 以上' },
+          { color: '#ff9900', label: '0.7〜0.9h' },
+          { color: '#faf500', label: '0.5〜0.7h' },
+          { color: '#fff59d', label: '0.3〜0.5h' },
+          { color: '#e0e0e0', label: '0.1〜0.3h' },
+          { color: '#607d8b', label: '0.0 h' }
+        ]
+      },
+      snow: {
+        key: 'snow',
+        label: '積雪深',
+        unit: 'cm',
+        elemIndex: 5,
+        decimals: 0,
+        hourlyOnly: true,
+        diffThresholds: [1, 5, 10, 20],
+        chartType: 'bar',
+        chartBlocks: 22,
+        chartColor: '#36a2eb',
+        chartBg: 'rgba(54, 162, 235, 0.55)',
+        legend: [
+          { color: '#b40068', label: '200cm 以上' },
+          { color: '#ff2800', label: '150〜200cm' },
+          { color: '#ff9900', label: '100〜150cm' },
+          { color: '#faf500', label: '50〜100cm' },
+          { color: '#0041ff', label: '20〜50cm' },
+          { color: '#218cff', label: '5〜20cm' },
+          { color: '#a0d2ff', label: '1〜5cm' },
+          { color: '#f2f2ff', label: '1cm 未満' }
+        ]
+      },
+      humidity: {
+        key: 'humidity',
+        label: '湿度',
+        unit: '%',
+        elemIndex: 6,
+        decimals: 0,
+        hourlyOnly: false,
+        diffThresholds: [5, 10, 20, 30],
+        chartType: 'line',
+        chartBlocks: 8,
+        chartColor: '#43a047',
+        chartBg: 'rgba(67, 160, 71, 0.16)',
+        legend: [
+          { color: '#0041ff', label: '90% 以上' },
+          { color: '#218cff', label: '80〜90%' },
+          { color: '#64b5f6', label: '70〜80%' },
+          { color: '#a5d6a7', label: '60〜70%' },
+          { color: '#e6ee9c', label: '50〜60%' },
+          { color: '#fff59d', label: '40〜50%' },
+          { color: '#ffb74d', label: '30〜40%' },
+          { color: '#ff5722', label: '30% 未満' }
+        ]
+      }
+    };
+
+    /********************
+     * 地図初期化
+     ********************/
+    const map = L.map('map').setView([37.5, 138.0], 5);
+
+    function addTileLayer() {
+      L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+        attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html' target='_blank'>地理院タイル</a>",
+        updateWhenIdle: true
+      }).addTo(map);
+    }
+
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries, obs) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            addTileLayer();
+            obs.disconnect();
+          }
+        });
+      }, { threshold: 0.1 });
+      observer.observe(document.getElementById('map'));
+    } else {
+      addTileLayer();
+    }
+
+    const amedasLayerGroup = L.layerGroup().addTo(map);
+
+    /********************
+     * 状態管理
+     ********************/
+    const zoomThreshold = 8;
+    const amedasMarkers = [];
+    let currentMode = 'temp';
+    let currentPrecipField = 'precipitation1h';
+    let isDiffMode = false;
+    let isNightMode = true;
+    let latestMapData10m = null;
+    let latestMapData1h = null;
+    let latestTempTime = null;
+    let latestSnowTime = null;
+    let lastFetchTime = null;
+    let diffLabelA = '';
+    let diffLabelB = '';
+    let currentPopup = null;
+    let activeChart = null;
+
+    /********************
+     * 時刻・文字列ヘルパー
+     ********************/
+    function debounce(func, delay) {
+      let timeout;
+      return function() {
+        const context = this, args = arguments;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(context, args), delay);
+      };
+    }
+
+    function getJstParts(date) {
+      const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+      return {
+        year: String(jst.getUTCFullYear()),
+        month: String(jst.getUTCMonth() + 1).padStart(2, '0'),
+        day: String(jst.getUTCDate()).padStart(2, '0'),
+        hour: String(jst.getUTCHours()).padStart(2, '0'),
+        minute: String(jst.getUTCMinutes()).padStart(2, '0'),
+        second: String(jst.getUTCSeconds()).padStart(2, '0')
+      };
+    }
+
+    function formatObsTime(date) {
+      const p = getJstParts(date);
+      return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}`;
+    }
+
+    function formatShortTime(date) {
+      const p = getJstParts(date);
+      return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
+    }
+
+    function formatFetchTime(date) {
+      const p = getJstParts(date);
+      return `${p.year}/${p.month}/${p.day} ${p.hour}:${p.minute}:${p.second}`;
+    }
+
+    function formatDateToUrl(date) {
+      const p = getJstParts(date);
+      return `${p.year}${p.month}${p.day}${p.hour}${p.minute}${p.second}`;
+    }
+
+    function getValidFieldValue(obs, fieldName) {
+      if (!obs || !obs[fieldName] || !Array.isArray(obs[fieldName])) return null;
+      const [val, quality] = obs[fieldName];
+      if (quality !== 0 || val === null || val === undefined) return null;
+      return val;
+    }
+
+    /********************
+     * カラー判定・アイコン生成
+     ********************/
+    function getColorForTemperature(temp) {
+      if (temp < -5) return "#002080";
+      if (temp < 0) return "#0041ff";
+      if (temp < 5) return "#0096ff";
+      if (temp < 10) return "#b9ebff";
+      if (temp < 15) return "#fffff0";
+      if (temp < 20) return "#ffff96";
+      if (temp < 25) return "#faf500";
+      if (temp < 30) return "#ff9900";
+      if (temp < 35) return "#ff2800";
+      return "#b40068";
+    }
+
+    function getColorForPrecip(val) {
+      if (val >= 80) return "#b40068";
+      if (val >= 50) return "#ff2800";
+      if (val >= 30) return "#ff9900";
+      if (val >= 20) return "#faf500";
+      if (val >= 10) return "#0041ff";
+      if (val >= 5) return "#218cff";
+      if (val >= 1) return "#a0d2ff";
+      if (val > 0) return "#f2f2ff";
+      return "#78909c";
+    }
+
+    function getColorForWind(speed) {
+      if (speed >= 25) return "#b40068";
+      if (speed >= 20) return "#ff2800";
+      if (speed >= 15) return "#ff9900";
+      if (speed >= 10) return "#faf500";
+      if (speed >= 5) return "#218cff";
+      return "#a0d2ff";
+    }
+
+    function getColorForSun(val) {
+      if (val >= 0.9) return "#ff6f00";
+      if (val >= 0.7) return "#ff9900";
+      if (val >= 0.5) return "#faf500";
+      if (val >= 0.3) return "#fff59d";
+      if (val >= 0.1) return "#e0e0e0";
+      return "#607d8b";
+    }
+
+    function getColorForSnow(snow) {
+      if (snow < 1) return "#f2f2ff";
+      if (snow < 5) return "#a0d2ff";
+      if (snow < 20) return "#218cff";
+      if (snow < 50) return "#0041ff";
+      if (snow < 100) return "#faf500";
+      if (snow < 150) return "#ff9900";
+      if (snow < 200) return "#ff2800";
+      return "#b40068";
+    }
+
+    function getColorForHumidity(hum) {
+      if (hum >= 90) return "#0041ff";
+      if (hum >= 80) return "#218cff";
+      if (hum >= 70) return "#64b5f6";
+      if (hum >= 60) return "#a5d6a7";
+      if (hum >= 50) return "#e6ee9c";
+      if (hum >= 40) return "#fff59d";
+      if (hum >= 30) return "#ffb74d";
+      return "#ff5722";
+    }
+
+    function getColorForDiff(diff, thresholds) {
+      const [t1, t2, t3, t4] = thresholds;
+      if (diff >= t4) return "#d73027";
+      if (diff >= t3) return "#f46d43";
+      if (diff >= t2) return "#fdae61";
+      if (diff >= t1) return "#fee08b";
+      if (diff > -t1) return "#9ca3af";
+      if (diff > -t2) return "#abd9e9";
+      if (diff > -t3) return "#74add1";
+      if (diff > -t4) return "#4575b4";
+      return "#313695";
+    }
+
+    function getValueColor(mode, val, isDiff) {
+      if (isDiff) {
+        return getColorForDiff(val, OBS_MODES[mode].diffThresholds);
+      }
+      switch (mode) {
+        case 'temp': return getColorForTemperature(val);
+        case 'precip': return getColorForPrecip(val);
+        case 'wind': return getColorForWind(val);
+        case 'sun': return getColorForSun(val);
+        case 'snow': return getColorForSnow(val);
+        case 'humidity': return getColorForHumidity(val);
+        default: return '#ffffff';
+      }
+    }
+
+    function getTextShadowColor(mode, val, color, isDiff) {
+      if (isNightMode) {
+        const darkColors = ['#002080', '#0041ff', '#313695', '#4575b4', '#b40068'];
+        return darkColors.includes(color) ? '#ffffff' : '#000000';
+      }
+      if (isDiff) return '#000000';
+      if (mode === 'temp') return (val >= 5) ? '#000000' : '#ffffff';
+      if (mode === 'snow') return (val < 1 || (val >= 50 && val < 150)) ? '#000000' : '#ffffff';
+      return '#000000';
+    }
+
+    function createNumberIcon(text, color, shadowColor) {
+      const shadow = `-1px -1px 0 ${shadowColor}, 1px -1px 0 ${shadowColor}, -1px 1px 0 ${shadowColor}, 1px 1px 0 ${shadowColor}`;
+      return L.divIcon({
+        className: 'amedas-marker amedas-number',
+        html: `<div style="color:${color}; text-shadow:${shadow};">${text}</div>`,
+        iconSize: null
+      });
+    }
+
+    function createCircleIcon(color) {
+      const borderColor = isNightMode ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.35)';
+      return L.divIcon({
+        className: 'amedas-marker amedas-circle',
+        html: `<div style="width:100%; height:100%; background:${color}; border:1px solid ${borderColor}; border-radius:50%;"></div>`,
+        iconSize: [11, 11],
+        iconAnchor: [5.5, 5.5]
+      });
+    }
+
+    function createWindArrowIcon(speed, dirCode, color, shadowColor) {
+      const strokeColor = isNightMode ? '#0b1018' : '#222222';
+      let graphicHtml = '';
+
+      if (dirCode && dirCode >= 1 && dirCode <= 16) {
+        // 気象庁風向コードは「吹いてくる方位」なので、進行方向(+180度)へ回転
+        const deg = (dirCode % 16) * 22.5 + 180;
+        graphicHtml = `
+          <svg width="28" height="28" viewBox="0 0 24 24" style="transform: rotate(${deg}deg); display:block;">
+            <path d="M12 2 L17 17 L12 14 L7 17 Z" fill="${color}" stroke="${strokeColor}" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>`;
+      } else {
+        // 静穏 (0)
+        graphicHtml = `
+          <svg width="22" height="22" viewBox="0 0 20 20" style="display:block;">
+            <circle cx="10" cy="10" r="5" fill="none" stroke="${color}" stroke-width="2.2"/>
+          </svg>`;
+      }
+
+      const shadow = `-1px -1px 0 ${shadowColor}, 1px -1px 0 ${shadowColor}, -1px 1px 0 ${shadowColor}, 1px 1px 0 ${shadowColor}`;
+      return L.divIcon({
+        className: 'amedas-marker',
+        html: `<div class="amedas-wind-wrap">
+                 ${graphicHtml}
+                 <div class="amedas-wind-val" style="color:${color}; text-shadow:${shadow};">${speed.toFixed(1)}</div>
+               </div>`,
+        iconSize: [44, 44],
+        iconAnchor: [22, 22]
+      });
+    }
+
+    function getMarkerValueAndDir(marker) {
+      const d = marker.amedasData;
+      if (isDiffMode) {
+        return { val: d.diffVal, dir: null };
+      }
+      switch (currentMode) {
+        case 'temp': return { val: d.temp, dir: null };
+        case 'precip': return { val: d.precip[currentPrecipField], dir: null };
+        case 'wind': return { val: d.wind, dir: d.windDir };
+        case 'sun': return { val: d.sun, dir: null };
+        case 'snow': return { val: d.snow, dir: null };
+        case 'humidity': return { val: d.humidity, dir: null };
+        default: return { val: null, dir: null };
+      }
+    }
+
+    function getIconForMarker(val, dir, zoom) {
+      const cfg = OBS_MODES[currentMode];
+      const color = getValueColor(currentMode, val, isDiffMode);
+
+      if (zoom < zoomThreshold) {
+        return createCircleIcon(color);
+      }
+
+      const shadowColor = getTextShadowColor(currentMode, val, color, isDiffMode);
+      if (currentMode === 'wind' && !isDiffMode) {
+        return createWindArrowIcon(val, dir, color, shadowColor);
+      }
+
+      const prefix = (isDiffMode && val > 0) ? '+' : '';
+      const text = prefix + val.toFixed(cfg.decimals);
+      return createNumberIcon(text, color, shadowColor);
+    }
+
+    /********************
+     * マーカー表示更新・凡例更新
+     ********************/
+    function updateAmedasIcons() {
+      const currentZoom = map.getZoom();
+      amedasLayerGroup.eachLayer(marker => {
+        const { val, dir } = getMarkerValueAndDir(marker);
+        if (val === null || val === undefined) return;
+        marker.setIcon(getIconForMarker(val, dir, currentZoom));
+      });
+    }
+
+    function updateVisibleMarkers() {
+      const bounds = map.getBounds();
+      const currentZoom = map.getZoom();
+      amedasMarkers.forEach(marker => {
+        const { val, dir } = getMarkerValueAndDir(marker);
+        if (val === null || val === undefined) {
+          if (amedasLayerGroup.hasLayer(marker)) amedasLayerGroup.removeLayer(marker);
+          return;
+        }
+        if (bounds.contains(marker.getLatLng())) {
+          marker.setIcon(getIconForMarker(val, dir, currentZoom));
+          if (!amedasLayerGroup.hasLayer(marker)) {
+            amedasLayerGroup.addLayer(marker);
+          }
+        } else {
+          if (amedasLayerGroup.hasLayer(marker)) {
+            amedasLayerGroup.removeLayer(marker);
+          }
+        }
+      });
+    }
+
+    function renderLegend() {
+      const cfg = OBS_MODES[currentMode];
+      const titleEl = document.getElementById('legend-title');
+      const itemsEl = document.getElementById('legend-items');
+
+      let modeTitle = cfg.label;
+      if (currentMode === 'precip') {
+        modeTitle = PRECIP_FIELD_LABELS[currentPrecipField];
+      }
+
+      if (isDiffMode) {
+        const [t1, t2, t3, t4] = cfg.diffThresholds;
+        const fmt = v => v.toFixed(cfg.decimals);
+        titleEl.innerText = `凡例：${modeTitle}差 (${cfg.unit})`;
+        const diffLegend = [
+          { color: '#d73027', label: `+${fmt(t4)} 以上` },
+          { color: '#f46d43', label: `+${fmt(t3)}〜+${fmt(t4)}` },
+          { color: '#fdae61', label: `+${fmt(t2)}〜+${fmt(t3)}` },
+          { color: '#fee08b', label: `+${fmt(t1)}〜+${fmt(t2)}` },
+          { color: '#9ca3af', label: `±${fmt(t1)} 未満` },
+          { color: '#abd9e9', label: `-${fmt(t2)}〜-${fmt(t1)}` },
+          { color: '#74add1', label: `-${fmt(t3)}〜-${fmt(t2)}` },
+          { color: '#4575b4', label: `-${fmt(t4)}〜-${fmt(t3)}` },
+          { color: '#313695', label: `-${fmt(t4)} 以下` }
+        ];
+        itemsEl.innerHTML = diffLegend.map(item =>
+          `<div class="legend-item"><span class="legend-swatch" style="background:${item.color};"></span><span>${item.label}</span></div>`
+        ).join('');
+      } else {
+        titleEl.innerText = `凡例：${modeTitle} (${cfg.unit})`;
+        itemsEl.innerHTML = cfg.legend.map(item =>
+          `<div class="legend-item"><span class="legend-swatch" style="background:${item.color};"></span><span>${item.label}</span></div>`
+        ).join('');
+      }
+    }
+
+    /********************
+     * 全国最新気象データ取得
+     ********************/
+    async function getLatestMapData() {
+      const resTime = await fetch("https://www.jma.go.jp/bosai/amedas/data/latest_time.txt");
+      const latestTimeText = (await resTime.text()).trim();
+      const tempTime = new Date(latestTimeText);
+      const snowTime = new Date(Math.floor(tempTime.getTime() / 3600000) * 3600000);
+
+      const key10m = formatDateToUrl(tempTime);
+      const key1h = formatDateToUrl(snowTime);
+      const url10m = `https://www.jma.go.jp/bosai/amedas/data/map/${key10m}.json`;
+      const url1h = `https://www.jma.go.jp/bosai/amedas/data/map/${key1h}.json`;
+
+      if (key10m === key1h) {
+        const data = await fetch(url10m).then(r => r.json());
+        return { data10m: data, data1h: data, tempTime, snowTime, fetchedAt: new Date() };
+      } else {
+        const [data10m, data1h] = await Promise.all([
+          fetch(url10m).then(r => r.json()),
+          fetch(url1h).then(r => r.json())
+        ]);
+        return { data10m, data1h, tempTime, snowTime, fetchedAt: new Date() };
+      }
+    }
+
+    function applyMapDataToMarkers(data10m, data1h) {
+      amedasMarkers.forEach(marker => {
+        const d = marker.amedasData;
+        const obs10 = data10m[d.stnid];
+        const obs1h = data1h[d.stnid];
+
+        d.temp = d.elems[0] !== '0' ? getValidFieldValue(obs10, 'temp') : null;
+        if (d.elems[1] !== '0') {
+          d.precip.precipitation10m = getValidFieldValue(obs10, 'precipitation10m');
+          d.precip.precipitation1h = getValidFieldValue(obs10, 'precipitation1h');
+          d.precip.precipitation3h = getValidFieldValue(obs10, 'precipitation3h');
+          d.precip.precipitation24h = getValidFieldValue(obs10, 'precipitation24h');
+        }
+        d.windDir = d.elems[2] !== '0' ? getValidFieldValue(obs10, 'windDirection') : null;
+        d.wind = d.elems[3] !== '0' ? getValidFieldValue(obs10, 'wind') : null;
+        d.sun = d.elems[4] !== '0' ? getValidFieldValue(obs10, 'sun1h') : null;
+        d.snow = d.elems[5] !== '0' ? getValidFieldValue(obs1h, 'snow') : null;
+        d.humidity = d.elems[6] !== '0' ? getValidFieldValue(obs10, 'humidity') : null;
+      });
+    }
+
+    /********************
+     * UI操作系機能
+     ********************/
+    function closeActivePopup() {
+      if (activeChart) {
+        activeChart.destroy();
+        activeChart = null;
+      }
+      if (currentPopup) {
+        currentPopup.remove();
+        currentPopup = null;
+      }
+    }
+
+    function updateTimeDisplay() {
+      const obsEl = document.getElementById('obs-time-display');
+      const fetchEl = document.getElementById('fetch-time-display');
+
+      if (isDiffMode) {
+        obsEl.innerText = `差分 (A−B): ${diffLabelA} − ${diffLabelB}`;
+      } else {
+        const targetTime = OBS_MODES[currentMode].hourlyOnly ? latestSnowTime : latestTempTime;
+        if (targetTime) {
+          const suffix = OBS_MODES[currentMode].hourlyOnly ? ' (毎正時)' : '';
+          obsEl.innerText = `観測時刻: ${formatObsTime(targetTime)}${suffix}`;
+        }
+      }
+
+      if (lastFetchTime) {
+        fetchEl.innerText = `更新時刻: ${formatFetchTime(lastFetchTime)}`;
+      }
+    }
+
+    function toggleMapTheme() {
+      isNightMode = !isNightMode;
+      document.body.classList.toggle('night-theme', isNightMode);
+      document.getElementById('map').classList.toggle('night-mode', isNightMode);
+      document.getElementById('theme-btn').innerText = isNightMode ? '🌙 ダークモード' : '☀️ ライトモード';
+      updateAmedasIcons();
+    }
+
+    function switchMode(mode) {
+      if (currentMode === mode && !isDiffMode) return;
+      closeActivePopup();
+
+      currentMode = mode;
+      isDiffMode = false;
+
+      document.querySelectorAll('.mode-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+      document.getElementById('precip-section').style.display = (mode === 'precip') ? 'flex' : 'none';
+      document.getElementById('reset-diff-btn').classList.remove('visible');
+
+      initTimeDropdowns();
+      updateTimeDisplay();
+      renderLegend();
+      updateVisibleMarkers();
+    }
+
+    function switchPrecipField(field) {
+      if (currentPrecipField === field && !isDiffMode) return;
+      closeActivePopup();
+      currentPrecipField = field;
+      isDiffMode = false;
+
+      document.querySelectorAll('#precip-interval-group .sub-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.field === field);
+      });
+      document.getElementById('reset-diff-btn').classList.remove('visible');
+
+      updateTimeDisplay();
+      renderLegend();
+      updateVisibleMarkers();
+    }
+
+    function exitDiffMode() {
+      isDiffMode = false;
+      document.getElementById('reset-diff-btn').classList.remove('visible');
+      updateTimeDisplay();
+      renderLegend();
+      updateVisibleMarkers();
+    }
+
+    async function refreshData() {
+      const btn = document.getElementById('refresh-btn');
+      btn.disabled = true;
+      btn.innerText = '更新中...';
+
+      try {
+        isDiffMode = false;
+        document.getElementById('reset-diff-btn').classList.remove('visible');
+
+        const result = await getLatestMapData();
+        latestMapData10m = result.data10m;
+        latestMapData1h = result.data1h;
+        latestTempTime = result.tempTime;
+        latestSnowTime = result.snowTime;
+        lastFetchTime = result.fetchedAt;
+
+        applyMapDataToMarkers(latestMapData10m, latestMapData1h);
+        initTimeDropdowns();
+        updateTimeDisplay();
+        renderLegend();
+        updateVisibleMarkers();
+      } catch (err) {
+        console.error("更新エラー:", err);
+        alert("データの更新に失敗しました。");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'データ更新';
+      }
+    }
+
+    function toggleDiffPanel() {
+      const options = document.getElementById('diff-options');
+      const arrow = document.getElementById('diff-arrow');
+      const active = options.classList.toggle('active');
+      arrow.innerText = active ? '▲' : '▼';
+    }
+
+    // 差分プルダウン初期化（デフォルト: A=最新時刻, B=前日同刻）
+    function initTimeDropdowns() {
+      const cfg = OBS_MODES[currentMode];
+      const baseDate = cfg.hourlyOnly ? latestSnowTime : latestTempTime;
+      if (!baseDate) return;
+
+      const selectA = document.getElementById('time-select-a');
+      const selectB = document.getElementById('time-select-b');
+      selectA.innerHTML = '';
+      selectB.innerHTML = '';
+
+      const stepMinutes = cfg.hourlyOnly ? 60 : 10;
+      const totalSlots = cfg.hourlyOnly ? 49 : 289; // 48時間分
+      const prevDayIndex = cfg.hourlyOnly ? 24 : 144; // 24時間前（前日同刻）
+
+      for (let i = 0; i < totalSlots; i++) {
+        const d = new Date(baseDate.getTime() - i * stepMinutes * 60 * 1000);
+        const val = formatDateToUrl(d);
+        let tag = '';
+        if (i === 0) tag = ' (最新)';
+        else if (i === prevDayIndex) tag = ' (前日同刻)';
+        const text = `${formatShortTime(d)}${tag}`;
+
+        const optA = new Option(text, val);
+        const optB = new Option(text, val);
+        selectA.add(optA);
+        selectB.add(optB);
+      }
+
+      selectA.selectedIndex = 0;
+      if (selectB.options.length > prevDayIndex) {
+        selectB.selectedIndex = prevDayIndex;
+      }
+
+      // 毎正時データ（積雪深）の場合は1時間未満のショートカットを無効化
+      document.querySelectorAll('#diff-shortcuts .shortcut-btn').forEach(btn => {
+        const mins = Number(btn.dataset.mins);
+        btn.disabled = cfg.hourlyOnly && mins < 60;
+      });
+    }
+
+    // ショートカットボタンから差分を即座に計算
+    function applyDiffShortcut(minutes) {
+      const cfg = OBS_MODES[currentMode];
+      const stepMinutes = cfg.hourlyOnly ? 60 : 10;
+      if (cfg.hourlyOnly && minutes < 60) return;
+
+      const selectA = document.getElementById('time-select-a');
+      const selectB = document.getElementById('time-select-b');
+      if (selectA.options.length === 0) return;
+
+      const offset = Math.round(minutes / stepMinutes);
+      let targetIndexB = selectA.selectedIndex + offset;
+
+      // 選択中の時刻Aから遡るとリスト範囲外になる場合は、時刻Aを最新に戻して計算
+      if (targetIndexB >= selectB.options.length) {
+        selectA.selectedIndex = 0;
+        targetIndexB = offset;
+      }
+
+      if (targetIndexB < selectB.options.length) {
+        selectB.selectedIndex = targetIndexB;
+        calculateDifference();
+      }
+    }
+
+    function getTargetFieldForMode() {
+      switch (currentMode) {
+        case 'temp': return 'temp';
+        case 'precip': return currentPrecipField;
+        case 'wind': return 'wind';
+        case 'sun': return 'sun1h';
+        case 'snow': return 'snow';
+        case 'humidity': return 'humidity';
+        default: return 'temp';
+      }
+    }
+
+    async function calculateDifference() {
+      const btn = document.getElementById('calc-btn');
+      const selectA = document.getElementById('time-select-a');
+      const selectB = document.getElementById('time-select-b');
+      const valA = selectA.value;
+      const valB = selectB.value;
+
+      btn.disabled = true;
+      btn.innerText = '計算中...';
+
+      try {
+        const urlA = `https://www.jma.go.jp/bosai/amedas/data/map/${valA}.json`;
+        const urlB = `https://www.jma.go.jp/bosai/amedas/data/map/${valB}.json`;
+
+        const [resA, resB] = await Promise.all([
+          fetch(urlA).then(r => r.ok ? r.json() : null),
+          fetch(urlB).then(r => r.ok ? r.json() : null)
+        ]);
+
+        if (!resA || !resB) throw new Error("データ取得失敗");
+
+        const cfg = OBS_MODES[currentMode];
+        const field = getTargetFieldForMode();
+
+        amedasMarkers.forEach(marker => {
+          const d = marker.amedasData;
+          if (d.elems[cfg.elemIndex] === '0') {
+            d.diffVal = null;
+            return;
+          }
+          const vA = getValidFieldValue(resA[d.stnid], field);
+          const vB = getValidFieldValue(resB[d.stnid], field);
+          d.diffVal = (vA !== null && vB !== null) ? (vA - vB) : null;
+        });
+
+        diffLabelA = selectA.options[selectA.selectedIndex].text.replace(/\s*\(.*?\)$/, '');
+        diffLabelB = selectB.options[selectB.selectedIndex].text.replace(/\s*\(.*?\)$/, '');
+        isDiffMode = true;
+
+        document.getElementById('reset-diff-btn').classList.add('visible');
+        updateTimeDisplay();
+        renderLegend();
+        updateVisibleMarkers();
+      } catch (e) {
+        alert("比較対象時刻のデータが見つかりませんでした。");
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '差分を表示 (A − B)';
+      }
+    }
+
+    /********************
+     * ポップアップ制御・時系列グラフ
+     ********************/
+    map.on('click', () => closeActivePopup());
+
+    async function fetchPointHistory(stnid, blockCount) {
+      const resTime = await fetch("https://www.jma.go.jp/bosai/amedas/data/latest_time.txt");
+      const latestTime = new Date((await resTime.text()).trim());
+      const latestParts = getJstParts(latestTime);
+      const baseHour = Math.floor(Number(latestParts.hour) / 3) * 3;
+      const baseMs = Date.UTC(
+        Number(latestParts.year),
+        Number(latestParts.month) - 1,
+        Number(latestParts.day),
+        baseHour, 0, 0
+      ) - 9 * 60 * 60 * 1000;
+
+      const fetchPromises = [];
+      for (let i = 0; i < blockCount; i++) {
+        const blockTime = new Date(baseMs - 3 * i * 3600000);
+        const p = getJstParts(blockTime);
+        const url = `https://www.jma.go.jp/bosai/amedas/data/point/${stnid}/${p.year}${p.month}${p.day}_${p.hour}.json`;
+        fetchPromises.push(fetch(url).then(r => r.json()).catch(() => null));
+      }
+
+      const blocksData = await Promise.all(fetchPromises);
+      const combinedData = {};
+      blocksData.forEach(block => { if (block) Object.assign(combinedData, block); });
+
+      return { combinedData, sortedKeys: Object.keys(combinedData).sort() };
+    }
+
+    async function getSeriesDataForMode(stnid, mode) {
+      const cfg = OBS_MODES[mode];
+      const { combinedData, sortedKeys } = await fetchPointHistory(stnid, cfg.chartBlocks);
+
+      let field = getTargetFieldForMode();
+      let hourlyOnly = cfg.hourlyOnly;
+      if (mode === 'precip') {
+        if (currentPrecipField === 'precipitation3h' || currentPrecipField === 'precipitation24h') {
+          field = 'precipitation1h';
+          hourlyOnly = true;
+        } else if (currentPrecipField === 'precipitation1h') {
+          hourlyOnly = true;
+        } else {
+          field = 'precipitation10m';
+          hourlyOnly = false;
+        }
+      } else if (mode === 'sun') {
+        field = 'sun1h';
+        hourlyOnly = true;
+      }
+
+      const fullLabels = [];
+      const values = [];
+      const extraDirs = [];
+      let prevDate = '';
+
+      sortedKeys.forEach(key => {
+        const minute = key.substring(10, 12);
+        if (hourlyOnly && minute !== '00') return;
+
+        const obs = combinedData[key];
+        const val = getValidFieldValue(obs, field);
+        if (val === null) return;
+
+        const datePart = key.substring(0, 8);
+        const hour = key.substring(8, 10);
+        let label = `${hour}:${minute}`;
+        if (hourlyOnly && datePart !== prevDate) {
+          label = `${datePart.substring(4, 6)}/${datePart.substring(6, 8)} ${hour}:${minute}`;
+          prevDate = datePart;
+        }
+
+        fullLabels.push(label);
+        values.push(val);
+
+        if (mode === 'wind') {
+          const dirCode = getValidFieldValue(obs, 'windDirection');
+          extraDirs.push(dirCode !== null ? (WIND_DIR_NAMES[dirCode] || '') : '');
+        }
+      });
+
+      return { fullLabels, values, extraDirs, field, hourlyOnly };
+    }
+
+    function renderPopupChart(marker) {
+      const d = marker.amedasData;
+      const station = d.station;
+      const mode = currentMode;
+      const cfg = OBS_MODES[mode];
+
+      marker.unbindPopup();
+      closeActivePopup();
+
+      marker.bindPopup(`${cfg.label}データを取得中...`, {
+        offset: L.point(0, -12),
+        maxWidth: 520,
+        minWidth: 260
+      });
+      marker.openPopup();
+      currentPopup = marker.getPopup();
+      currentPopup.on('remove', () => {
+        if (activeChart) {
+          activeChart.destroy();
+          activeChart = null;
+        }
+        currentPopup = null;
+      });
+
+      getSeriesDataForMode(d.stnid, mode).then(result => {
+        if (!marker.getPopup() || currentPopup !== marker.getPopup()) return;
+        if (result.values.length === 0) {
+          marker.getPopup().setContent(`${cfg.label}データがありません。`);
+          return;
+        }
+
+        const canvasId = `chartCanvas-${d.stnid}`;
+        const curInfo = getMarkerValueAndDir(marker);
+        let currentSummary = '';
+        if (curInfo.val !== null && curInfo.val !== undefined) {
+          const prefix = (isDiffMode && curInfo.val > 0) ? '+' : '';
+          const dirStr = (mode === 'wind' && !isDiffMode && curInfo.dir !== null)
+            ? ` / 風向: ${WIND_DIR_NAMES[curInfo.dir] || '-'}`
+            : '';
+          currentSummary = `表示値: ${prefix}${curInfo.val.toFixed(cfg.decimals)} ${cfg.unit}${dirStr}`;
+        }
+
+        marker.getPopup().setContent(
+          `<div class="popup-station-meta">${d.stnid} ${station.kjName} (${station.knName}) / 標高 ${station.alt}m${currentSummary ? ' ｜ ' + currentSummary : ''}</div>` +
+          `<canvas id="${canvasId}" width="500" height="280"></canvas>`
+        );
+        marker.getPopup().update();
+
+        const fullLabels = result.fullLabels;
+        const displayLabels = fullLabels.map(lab => {
+          if (mode === 'snow') {
+            const hourStr = lab.includes(' ') ? lab.split(' ')[1].substring(0, 2) : lab.substring(0, 2);
+            return (parseInt(hourStr, 10) % 6 === 0) ? lab : '';
+          }
+          if (result.hourlyOnly) {
+            return lab;
+          }
+          return lab.endsWith(':00') ? lab : '';
+        });
+
+        let datasetLabel = `${cfg.label} (${cfg.unit})`;
+        if (mode === 'precip') {
+          datasetLabel = `${PRECIP_FIELD_LABELS[result.field] || '降水量'} (${cfg.unit})`;
+        }
+
+        const yScaleOptions = {
+          title: { display: true, text: `${cfg.label} (${cfg.unit})` }
+        };
+        if (mode === 'humidity') {
+          yScaleOptions.min = 0;
+          yScaleOptions.max = 100;
+        } else if (mode === 'sun') {
+          yScaleOptions.min = 0;
+          yScaleOptions.max = 1;
+        } else if (mode === 'precip' || mode === 'wind') {
+          yScaleOptions.min = 0;
+        } else if (mode === 'snow') {
+          const minVal = Math.min(...result.values);
+          const maxVal = Math.max(...result.values);
+          let margin = Math.round((maxVal - minVal) * 0.1);
+          if (margin === 0) margin = 5;
+          yScaleOptions.min = (minVal === 0 ? 0 : Math.max(0, minVal - margin));
+          yScaleOptions.max = maxVal + margin;
+        }
+
+        const ctx = document.getElementById(canvasId).getContext('2d');
+        activeChart = new Chart(ctx, {
+          type: cfg.chartType,
+          data: {
+            labels: displayLabels,
+            datasets: [{
+              label: datasetLabel,
+              data: result.values,
+              borderColor: cfg.chartColor,
+              backgroundColor: cfg.chartBg,
+              borderWidth: cfg.chartType === 'line' ? 2 : 1,
+              pointRadius: cfg.chartType === 'line' ? 1.5 : 0,
+              fill: cfg.chartType === 'line',
+              tension: 0
+            }]
+          },
+          options: {
+            plugins: {
+              legend: { display: true },
+              tooltip: {
+                mode: 'index',
+                intersect: false,
+                callbacks: {
+                  title: items => fullLabels[items[0].dataIndex],
+                  label: item => {
+                    const v = item.parsed.y;
+                    const base = `${datasetLabel}: ${v.toFixed(cfg.decimals)} ${cfg.unit}`;
+                    if (mode === 'wind' && result.extraDirs[item.dataIndex]) {
+                      return `${base} (${result.extraDirs[item.dataIndex]})`;
+                    }
+                    return base;
+                  }
+                }
+              }
+            },
+            hover: { mode: 'index', intersect: false },
+            scales: {
+              x: {
+                ticks: {
+                  autoSkip: false,
+                  maxRotation: 45,
+                  minRotation: mode === 'snow' ? 45 : 0
+                }
+              },
+              y: yScaleOptions
+            }
+          }
+        });
+      }).catch(err => {
+        console.error("グラフデータ取得エラー:", err);
+        if (marker.getPopup() && currentPopup === marker.getPopup()) {
+          marker.getPopup().setContent("データの取得に失敗しました。");
+        }
+      });
+    }
+
+    /********************
+     * 初期化処理
+     ********************/
+    Promise.all([
+      fetch("https://www.jma.go.jp/bosai/amedas/const/amedastable.json").then(r => r.json()),
+      getLatestMapData()
+    ]).then(([amedasData, mapResult]) => {
+      latestMapData10m = mapResult.data10m;
+      latestMapData1h = mapResult.data1h;
+      latestTempTime = mapResult.tempTime;
+      latestSnowTime = mapResult.snowTime;
+      lastFetchTime = mapResult.fetchedAt;
+
+      for (const stnid in amedasData) {
+        const station = amedasData[stnid];
+        if (!station || !station.elems) continue;
+        if (!Array.isArray(station.lat) || station.lat.length < 2 ||
+            !Array.isArray(station.lon) || station.lon.length < 2) {
+          continue;
+        }
+
+        const elems = station.elems.padEnd(8, '0');
+        const hasAny = [0, 1, 2, 3, 4, 5, 6].some(idx => elems[idx] !== '0');
+        if (!hasAny) continue;
+
+        const lat = station.lat[0] + station.lat[1] / 60;
+        const lon = station.lon[0] + station.lon[1] / 60;
+
+        const marker = L.marker([lat, lon]);
+        marker.amedasData = {
+          stnid,
+          station,
+          elems,
+          temp: null,
+          precip: {
+            precipitation10m: null,
+            precipitation1h: null,
+            precipitation3h: null,
+            precipitation24h: null
+          },
+          wind: null,
+          windDir: null,
+          sun: null,
+          snow: null,
+          humidity: null,
+          diffVal: null
+        };
+
+        marker.on('click', e => {
+          e.originalEvent.stopPropagation();
+          renderPopupChart(marker);
+        });
+
+        amedasMarkers.push(marker);
+      }
+
+      applyMapDataToMarkers(latestMapData10m, latestMapData1h);
+      initTimeDropdowns();
+      updateTimeDisplay();
+      renderLegend();
+      updateVisibleMarkers();
+    }).catch(err => {
+      console.error("初期化エラー:", err);
+      document.getElementById('obs-time-display').innerText = "観測時刻: 取得失敗";
+    });
+
+    map.on('moveend', debounce(() => updateVisibleMarkers(), 200));
+    map.on('zoomend', debounce(() => updateAmedasIcons(), 200));
+  </script>
+</body>
+</html>
